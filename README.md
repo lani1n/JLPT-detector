@@ -3,12 +3,13 @@
 > **Krittamet Supharatana**
 
 A Japanese-to-Thai translation and vocabulary-mining tool powered by Google's Gemini API.
+[Streamlit](https://jlpt-detector-krittamet-supharatana.streamlit.app/)
 
 ## Overview
 
 JLPT Detector is a Streamlit web application designed to support Japanese language learning. It provides two main features:
 
-- **Japanese–Thai Translation:** Translates Japanese passages into Thai while aiming to preserve their original meaning, tone, and register.
+- **Japanese–Thai Translation:** Translates Japanese text into Thai while aiming to preserve their original meaning, tone, and register.
 - **Vocabulary Extraction:** Identifies useful Japanese vocabulary, normalizes words into their dictionary forms, and assigns estimated JLPT difficulty levels.
 
 The project is intended particularly for intermediate-to-advanced Japanese learners who want to explore vocabulary beyond basic materials.
@@ -21,6 +22,7 @@ The project is intended particularly for intermediate-to-advanced Japanese learn
 - A custom **N0** category for specialist terminology, proverbs, archaic or literary words, and old or rare spellings beyond the conventional JLPT examination.
 - Adjustable JLPT difficulty threshold and vocabulary extraction limit.
 - Tabular vocabulary results with .CSV export.
+- Improved interface and layout, including multilingual UI.
 
 > **Note:** JLPT levels are unofficial estimates based on the selected vocabulary dataset and Gemini's judgement. N0 is a custom category, not an official JLPT level.
 
@@ -38,7 +40,7 @@ Rather than simply translating a passage or lexical mapping, I wanted to build a
 
 ## N0 Evaluation
 
-The N0 definition was tested with `gemini-3.5-flash-lite` on 180 randomly sampled words (30 labelled N0), averaged over five runs.
+The N0 definition was tested with `gemini-3.5-flash-lite` on 180 randomly selected, stratified words (30 labelled N0), averaged over five runs.
 
 | Precision | Recall | F1 |
 |---|---|---|
@@ -62,7 +64,7 @@ uv run python evaluation/evaluate_n0.py
 
 The dataset distinguishes written expressions, meaning that different orthographic forms such as 挨拶 and あいさつ are represented separately. This is a useful distinction for vocabulary learning, although it means that the dataset does not include every possible spelling.
 
-I chose this dataset because it provides a relatively clean and practical reference for JLPT vocabulary classification. Since official JLPT vocabulary lists are no longer available, this project thus uses an unofficial dataset.
+I chose this dataset because it provides a relatively clean and practical reference for JLPT vocabulary classification and official JLPT vocabulary lists are no longer available.
 
 ### Dataset Citation
 
@@ -93,7 +95,7 @@ I recommend `uv` as a lightweight alternative to heavier environment-management 
 
 ## Running Locally
 
-1. Add your Gemini API key to `.streamlit/secrets.toml` (do not commit this file):
+1. Add your Gemini API key to `.streamlit/secrets.toml`:
 
    ```toml
    GEMINI_API_KEY = "your-api-key"
