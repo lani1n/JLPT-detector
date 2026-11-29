@@ -6,7 +6,10 @@ from google import genai
 from google.genai import types
 import streamlit as st
 import pandas as pd
-from jlpt_lookup import JLPT_LEVELS, allowed_levels, classify, load_data
+from jlpt_lookup import (
+    JLPT_LEVELS, allowed_levels, classify, load_data, lookup_jlpt
+)
+from n0_judge import judge_n0, load_definition
 
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
@@ -42,7 +45,8 @@ def analyze_JLPT(
     level="N3",
     max_words=20,
     no_N0_words=True,
-    include_example=False
+    include_example=False,
+    include_source=False
 ):
     """
     Translate Japanese text to Thai and mine its vocabulary.
@@ -50,7 +54,9 @@ def analyze_JLPT(
     level           : easiest level to keep ("N3" keeps N3 and harder)
     max_words       : maximum number of words
     no_N0_words     : if True, exclude N0 words
-    include_example : if True, add the source sentence as a fifth column
+    include_example : if True, add the source sentence as a column
+    include_source  : if True, add level_source (list / n0_judge / estimate)
+                      as a column, for debugging
 
     Returns (translation, DataFrame).
     """
@@ -66,8 +72,27 @@ def analyze_JLPT(
 
     # Fail before calling Gemini if a data file is missing
     load_data()
+    n0_definition = load_definition()
 
     text = text.strip()
+
+    # Ask for spares, because Python drops some words after the call
+    max_candidates = max_words * 2
+
+    # The levels Gemini may estimate. N0 is decided later by judge_n0
+    estimate_levels = [x for x in JLPT_LEVELS if x != "N0"]
+
+    wanted = [x for x in levels if x != "N0"]
+    targets = []
+
+    if wanted:
+        targets.append("ระดับ " + ", ".join(wanted))
+
+    if "N0" in levels:
+        targets.append(
+            "คำที่ยากเกิน N1 (ศัพท์หายาก ศัพท์เฉพาะทาง สุภาษิต "
+            "รูปเขียนเก่าหรือหายาก)"
+        )
 
     schema = {
         "type": "OBJECT",
@@ -75,7 +100,7 @@ def analyze_JLPT(
             "translation": {"type": "STRING"},
             "vocabulary": {
                 "type": "ARRAY",
-                "maxItems": max_words,
+                "maxItems": max_candidates,
                 "items": {
                     "type": "OBJECT",
                     "properties": {
@@ -83,9 +108,9 @@ def analyze_JLPT(
                         "expression": {"type": "STRING"},
                         "reading": {"type": "STRING"},
                         "definition": {"type": "STRING"},
-                        # All levels stay available, so that the model
+                        # All of N5-N1 stay available, so that the model
                         # is not forced to mislabel an easy word
-                        "jlpt": {"type": "STRING", "enum": JLPT_LEVELS}
+                        "jlpt": {"type": "STRING", "enum": estimate_levels}
                     },
                     "required": [
                         "surface",
@@ -115,8 +140,9 @@ def analyze_JLPT(
 ห้ามสรุปหรือตัดทอน
 
 ## งานที่ 2: การเก็บคำศัพท์ (vocabulary)
-เลือกศัพท์ (lexemes) ที่มีคุณค่าในการเรียนรู้ ไม่เกิน {max_words} คำ
-เฉพาะระดับ {", ".join(levels)} เท่านั้น
+เลือกศัพท์ (lexemes) ที่มีคุณค่าในการเรียนรู้ ไม่เกิน {max_candidates} คำ
+โดยเรียงลำดับจากคำที่ควรเรียนรู้มากที่สุดไปน้อยที่สุด
+เฉพาะ{" และ".join(targets)} เท่านั้น
 หากมีไม่ถึงจำนวนดังกล่าว ไม่ต้องเติมให้ครบ
 
 # ข้อกำหนด
@@ -133,10 +159,7 @@ def analyze_JLPT(
    - N4 = ศัพท์สภาวะทางอารมณ์ เครื่องใช้ภายในบ้าน รูปสุภาพ (敬語)
    - N3 = ศัพท์นามธรรม ศัพท์ภาษาพูด
    - N2 = ศัพท์ธุรกิจ สำนวนทางการ ภาษาจดหมาย สัทพจน์
-   - N1 = คันจิควบกล้ำ (四字熟語) ศัพท์วรรณกรรม
-   - N0 = ระดับสูงกว่า N1: ศัพท์เฉพาะทาง เช่น คันจิโบราณ (旧字体)
-     การสอบคันจิระดับสูง (เช่น 漢検準1級 หรือสูงกว่า) วรรณกรรมคลาสสิก (เช่น 故事成語)
-     รวมถึงรูปเขียนที่ปรากฏน้อย แม้ความหมายจะไม่ยาก เช่น 同訓異字 (曰う、謂う)
+   - N1 = คันจิควบกล้ำ (四字熟語) ศัพท์วรรณกรรม และคำที่ยากกว่านี้
 
 # ข้อจำกัดและข้อควรระวัง
 หากข้อความต้นฉบับมี
@@ -148,7 +171,7 @@ def analyze_JLPT(
     เช่น 今日 ควรมีเสียงอ่านใด きょう、こんにち หรือ こんち จงพิจารณาจากข้อความ
 """
 
-    result = generate_json(prompt, schema, max_output_tokens=8192)
+    result = generate_json(prompt, schema, max_output_tokens=16384)
 
     translation = str(result.get("translation", "")).strip()
     vocabulary = result.get("vocabulary")
@@ -166,6 +189,25 @@ def analyze_JLPT(
         if s.strip()
     ]
 
+    # Only words missing from the JLPT list can be N0
+    unlisted = []
+
+    for item in vocabulary:
+        if not isinstance(item, dict):
+            continue
+
+        pair = (
+            str(item.get("expression", "")).strip(),
+            str(item.get("reading", "")).strip()
+        )
+
+        if all(pair) and pair not in unlisted and not lookup_jlpt(*pair):
+            unlisted.append(pair)
+
+    # A second, separate Gemini call with the N0 definition
+    verdicts = judge_n0(client, MODEL, unlisted, n0_definition)
+    n0_pairs = {pair for pair, is_n0 in zip(unlisted, verdicts) if is_n0}
+
     rows = []
     seen_words = set()
 
@@ -182,9 +224,14 @@ def analyze_JLPT(
         if not all([surface, expression, reading, definition]):
             continue
 
-        # List first, then the N0 rule, then Gemini's estimate.
+        # List first, then the N0 judgement, then Gemini's estimate.
         # This must happen before the level filter.
-        jlpt, level_source = classify(expression, reading, item.get("jlpt"))
+        jlpt, level_source = classify(
+            expression,
+            reading,
+            item.get("jlpt"),
+            is_n0=(expression, reading) in n0_pairs
+        )
 
         if jlpt not in levels:
             continue
@@ -193,7 +240,8 @@ def analyze_JLPT(
         if surface not in text:
             continue
 
-        if expression in seen_words:
+        # Keeps homographs apart (人気: にんき / ひとけ)
+        if (expression, reading) in seen_words:
             continue
 
         row = {
@@ -210,7 +258,7 @@ def analyze_JLPT(
             )
 
         rows.append(row)
-        seen_words.add(expression)
+        seen_words.add((expression, reading))
 
         if len(rows) == max_words:
             break
@@ -222,6 +270,9 @@ def analyze_JLPT(
 
     if include_example:
         columns.append("example")
+
+    if include_source:
+        columns.append("level_source")
 
     df = pd.DataFrame(rows, columns=columns)
 

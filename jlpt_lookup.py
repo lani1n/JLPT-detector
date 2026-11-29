@@ -1,5 +1,4 @@
 import json
-import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,12 +8,6 @@ JLPT_LEVELS = ["N5", "N4", "N3", "N2", "N1", "N0"]
 
 # Relative to this file, so it works from any working directory
 JLPT_PATH = Path(__file__).parent / "dataset" / "jlpt.json"
-JOYO_PATH = Path(__file__).parent / "dataset" / "joyo_kanji.txt"
-
-# CJK ideographs. Kana, 々 and punctuation are not matched.
-KANJI = re.compile(
-    "[㐀-䶿一-鿿豈-﫿\U00020000-\U0003ffff]"
-)
 
 
 @lru_cache(maxsize=1)
@@ -32,23 +25,9 @@ def load_jlpt_db():
     return data
 
 
-@lru_cache(maxsize=1)
-def load_joyo_kanji():
-    """Load the set of 常用漢字 once."""
-    if not JOYO_PATH.is_file():
-        raise FileNotFoundError(f"Joyo kanji file not found: {JOYO_PATH}")
-
-    lines = JOYO_PATH.read_text(encoding="utf-8-sig").splitlines()
-
-    return frozenset(
-        "".join(line for line in lines if not line.startswith("#"))
-    )
-
-
 def load_data():
-    """Load both files now, to fail before calling Gemini if one is missing."""
+    """Load the list now, to fail before calling Gemini if it is missing."""
     load_jlpt_db()
-    load_joyo_kanji()
 
 
 def lookup_jlpt(expression, reading):
@@ -68,28 +47,21 @@ def lookup_jlpt(expression, reading):
     return f"N{max(levels)}" if levels else None
 
 
-def has_hyogai_kanji(expression):
-    """True if the spelling uses any kanji outside 常用漢字 (表外字)."""
-    joyo = load_joyo_kanji()
-
-    return any(char not in joyo for char in KANJI.findall(expression))
-
-
-def classify(expression, reading, estimate):
+def classify(expression, reading, estimate, is_n0=False):
     """
-    Return (level, source). Unofficial N0 needs positive evidence.
+    Return (level, source). Unofficial N0 needs a positive judgement.
 
     1. list     : the pair is in the JLPT list (never overridden)
-    2. rule     : unlisted and written with a 表外字 -> N0
-    3. estimate : otherwise, the caller's estimate (Gemini's judgement)
+    2. n0_judge : unlisted and judged N0 (see n0_judge.py)
+    3. estimate : otherwise, Gemini's N5-N1 estimate
     """
     listed_level = lookup_jlpt(expression, reading)
 
     if listed_level:
         return listed_level, "list"
 
-    if has_hyogai_kanji(expression):
-        return "N0", "rule"
+    if is_n0:
+        return "N0", "n0_judge"
 
     return estimate, "estimate"
 
@@ -127,8 +99,8 @@ if __name__ == "__main__":
     ]
 
     for expression, reading in examples:
-        level, source = classify(expression, reading, "(no estimate)")
-        print(f"{expression} ({reading}): {level} [{source}]")
+        level = lookup_jlpt(expression, reading) or "not listed"
+        print(f"{expression} ({reading}): {level}")
 
     print("\nN3 and above:", allowed_levels("N3"))
     print("N3 and above, with N0:", allowed_levels("N3", include_n0=True))

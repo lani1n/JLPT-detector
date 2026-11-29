@@ -1,0 +1,29 @@
+N0 (unofficial): a word or spelling beyond what the JLPT up to N1
+expects a learner to know.
+
+Check in this order.
+
+Step 1. The spelling as written. Answer true if it is:
+- an old character form (旧字体)
+- a rare or non-standard kanji choice, including 同訓異字
+This applies even when the word itself is very common.
+
+Step 2. The word or phrase. Answer true if it is any of these:
+- a proverb (ことわざ・故事成語), even a well-known one
+- a 四字熟語 that is literary or classical in origin
+- a term belonging to a religion or a specialist field
+  (e.g. Buddhism, linguistics, physiology, medicine, law, engineering),
+  even if a specialist would find it basic
+- an archaic, obsolete, literary or obscure word
+
+Step 3. Otherwise answer false. In particular:
+- an everyday word in its usual spelling, even with 表外字
+- a formal or difficult word that is common in news and business
+
+Examples
+曰う         -> true  (step 1: rare spelling of いう)
+學校         -> true  (step 1: old form, although the word is basic)
+猿も木から落ちる -> true  (step 2: proverb)
+涅槃         -> true  (step 2: Buddhist term)
+鞄           -> false (step 3: everyday object)
+忖度         -> false (step 3: common in news)

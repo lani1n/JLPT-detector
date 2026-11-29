@@ -1,0 +1,15 @@
+N0 (unofficial): a word a learner would rarely meet in everyday
+modern Japanese, even at N1.
+True if any of these apply:
+- specialist term (religion, classics, technical fields)
+- archaic or mainly literary word
+- obsolete spelling, including rare 同訓異字
+False if:
+- it is an everyday word, even when written with 表外字
+- it is merely formal or difficult, but common in news and business
+
+Examples
+涅槃 -> true  (Buddhist term)
+曰う -> true  (rare spelling of いう)
+鞄   -> false (everyday object)
+忖度 -> false (common in news)
