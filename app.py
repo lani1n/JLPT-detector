@@ -1,19 +1,19 @@
-import re
 from html import escape
 import streamlit as st
-from nlp_logic import analyze_JLPT
+from nlp_logic import MAX_CHARS, InputTooLongError, analyze_JLPT
+from furigana import split_furigana
 from ui_text import LANGUAGES, UI
 
 
 OUTPUT_CSV = "data/vocabulary.csv"
 AUTHOR = "Krittamet Supharatana"
-HAS_KANJI = re.compile("[々㐀-鿿豈-﫿\U00020000-\U0003ffff]")
+REPO_URL = "https://github.com/lani1n/JLPT-detector"
 
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&family=Shippori+Mincho:wght@500;700&display=swap');
 
-.block-container { max-width: 1120px; padding-top: 3rem; }
+.block-container { max-width: 1120px; padding-top: 3rem; padding-bottom: 2.5rem; }
 
 .stApp p, .stApp label, .stApp button, .stApp textarea {
     font-family: 'Sarabun', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
@@ -41,6 +41,8 @@ CSS = """
 .word { font-size: 1.7rem; line-height: 2; overflow-wrap: anywhere; }
 .word rt { font-size: 0.75rem; color: #52647B; }
 .meaning { font: 1.05rem/1.7 'Sarabun', sans-serif; }
+.example { grid-column: 1 / -1; font-size: 1.05rem; line-height: 1.9; }
+.example b { font-weight: 700; }
 
 /* Darker means harder. N0 is unofficial, so it has its own colour. */
 .level {
@@ -54,6 +56,17 @@ CSS = """
 .N1 { background: #1B3A66; color: #FFFFFF; }
 .N0 { background: #8C2F45; color: #FFFFFF; }
 
+.footer {
+    margin-top: 3.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid #D3DDE7;
+    color: #52647B;
+    font: 0.9rem/1.7 'Sarabun', sans-serif;
+}
+.footer p { margin: 0 0 0.35rem; }
+.footer a { color: #3A6DAE; text-decoration: none; }
+.footer a:hover { text-decoration: underline; }
+
 @media (max-width: 640px) {
     .translation { height: auto; min-height: 10rem; max-height: 28rem; }
     .entry { grid-template-columns: 1fr 3rem; }
@@ -62,14 +75,47 @@ CSS = """
 </style>
 """
 
+FOOTER_HTML = f"""
+<footer class="footer">
+    <p>
+        <strong>JLPT Detector (V4)</strong> · {escape(AUTHOR)} ·
+        <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+    </p>
+    <p>
+        <strong>Notes:</strong> All JLPT levels (including N0) are unofficial.
+        Submitted text is processed via Google's Gemini API; verify translations and readings before studying.
+    </p>
+    <p>
+        <strong>Credits &amp; Resources:</strong>
+        JLPT vocabulary from <a href="https://github.com/Bluskyo/JLPT_Vocabulary" target="_blank" rel="noopener noreferrer">JLPT_Vocabulary</a>
+        (Isak Mikalsen) &amp; <a href="https://www.tanos.co.uk/jlpt/" target="_blank" rel="noopener noreferrer">Tanos</a> (Jonathan Waller, CC BY) ·
+        N0 test data from <a href="https://www.edrdg.org/jmdict/j_jmdict.html" target="_blank" rel="noopener noreferrer">JMdict</a> (EDRDG) ·
+        Old character forms from <a href="https://github.com/hakatashi/kyujitai.js" target="_blank" rel="noopener noreferrer">kyujitai.js</a> ·
+        Built with Google Gemini &amp; Streamlit
+    </p>
+</footer>
+"""
+
 
 def headword(expression, reading):
-    """Show the reading as furigana when the word contains kanji."""
-    if HAS_KANJI.search(expression) and expression != reading:
-        return (f"<ruby>{escape(expression)}"
-                f"<rt>{escape(reading)}</rt></ruby>")
+    """Show furigana over the kanji only, not over the kana."""
+    segments = split_furigana(expression, reading) or [(expression, None)]
 
-    return escape(expression)
+    return "".join(
+        f"<ruby>{escape(text)}<rt>{escape(furigana)}</rt></ruby>"
+        if furigana else escape(text)
+        for text, furigana in segments
+    )
+
+
+def highlight(sentence, surface):
+    """Escape the sentence and make the mined word bold."""
+    before, found, after = sentence.partition(surface)
+
+    if not found:
+        return escape(sentence)
+
+    return f"{escape(before)}<b>{escape(found)}</b>{escape(after)}"
 
 
 def vocabulary_list(df):
@@ -78,6 +124,8 @@ def vocabulary_list(df):
         f"<div class='word' lang='ja'>{headword(row.expression, row.reading)}</div>"
         f"<div class='meaning' lang='th'>{escape(row.definition)}</div>"
         f"<div class='level {escape(row.jlpt)}'>{escape(row.jlpt)}</div>"
+        f"<div class='example' lang='ja'>"
+        f"{highlight(row.example, row.surface)}</div>"
         f"</div>"
         for row in df.itertuples()
     )
@@ -111,6 +159,7 @@ left, right = st.columns(2, gap="large")
 
 with left:
     st.subheader(ui["japanese"], anchor=False)
+    # No max_chars here: it would silently cut off pasted text
     text = st.text_area(
         "Japanese text",
         height=320,
@@ -118,6 +167,19 @@ with left:
         label_visibility="collapsed",
         key="japanese_input",
     )
+
+    # Counted the same way as in analyze_JLPT
+    length = len(text.strip())
+    too_long = length > MAX_CHARS
+    counter = ui["char_count"].format(count=length, limit=MAX_CHARS)
+
+    if too_long:
+        st.markdown(
+            f":red[**{counter}** · "
+            f"{ui['over_limit'].format(excess=length - MAX_CHARS)}]"
+        )
+    else:
+        st.caption(counter)
 
 # Settings and button stay under the input, also on a phone
 with left:
@@ -129,10 +191,25 @@ with level_column:
     )
 
 with words_column:
-    max_words = st.slider(ui["max_words"], 5, 30, 20, key="max_words")
+    max_words = st.slider(ui["max_words"], 5, 20, 20, key="max_words")
+
+# Full width, one per row, so that long labels are not cut off
+with left:
+    include_adjacent_levels = st.toggle(
+        ui["include_adjacent_levels"],
+        value=True,
+        key="include_adjacent_levels",
+    )
+
+if level == "N1":
+    with left:
+        include_n0 = st.toggle(ui["include_n0"], key="include_n0")
+else:
+    # Clear a previous N0 selection when the user changes away from N1.
+    st.session_state["include_n0"] = False
+    include_n0 = False
 
 with left:
-    include_n0 = st.toggle(ui["include_n0"], key="include_n0")
     clicked = st.button(
         ui["translate"], type="primary", width="stretch", key="run"
     )
@@ -147,6 +224,8 @@ if clicked:
 
     if not text.strip():
         st.warning(ui["empty_input"])
+    elif too_long:
+        st.error(ui["too_long"].format(limit=MAX_CHARS))
     else:
         try:
             with st.spinner(ui["analyzing"]):
@@ -156,7 +235,12 @@ if clicked:
                     level=level,
                     max_words=max_words,
                     no_N0_words=not include_n0,
+                    include_adjacent_levels=include_adjacent_levels,
+                    include_example=True,
                 )
+        except InputTooLongError:
+            # Under the character limit but over the token limit
+            st.error(ui["too_dense"])
         except Exception as error:
             st.error(f"{ui['error']}\n\n{error}")
 
@@ -179,17 +263,22 @@ if result:
     if df.empty:
         st.info(ui["no_words"])
     else:
+        # The table and the CSV hold plain text, without the helper column
+        export = df.drop(columns="surface")
         list_tab, table_tab = st.tabs([ui["list"], ui["table"]])
 
         with list_tab:
             st.html(vocabulary_list(df))
 
         with table_tab:
-            st.dataframe(df, hide_index=True, width="stretch")
+            st.dataframe(export, hide_index=True, width="stretch")
 
         st.download_button(
             ui["download"],
-            data=df.to_csv(index=False).encode("utf-8-sig"),
+            data=export.to_csv(index=False).encode("utf-8-sig"),
             file_name="vocabulary.csv",
             mime="text/csv",
         )
+
+# Footer
+st.html(FOOTER_HTML)

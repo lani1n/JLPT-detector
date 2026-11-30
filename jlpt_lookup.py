@@ -31,8 +31,7 @@ def load_data():
 
 
 def lookup_jlpt(expression, reading):
-    """
-    Return the listed level of (dictionary form, reading), or None.
+    """Return the listed level of (dictionary form, reading), or None.
 
     Both must match, so homographs are kept apart (銅: どう / あかがね).
     A pair listed at two levels takes the easier one (作る: N5 and N2).
@@ -48,8 +47,7 @@ def lookup_jlpt(expression, reading):
 
 
 def classify(expression, reading, estimate, is_n0=False):
-    """
-    Return (level, source). Unofficial N0 needs a positive judgement.
+    """Return (level, source). Unofficial N0 needs a positive judgement.
 
     1. list     : the pair is in the JLPT list (never overridden)
     2. n0_judge : unlisted and judged N0 (see n0_judge.py)
@@ -66,28 +64,37 @@ def classify(expression, reading, estimate, is_n0=False):
     return estimate, "estimate"
 
 
-def allowed_levels(minimum_level, include_n0=False):
+def allowed_levels(focus_level, include_n0=False, include_adjacent=True):
+    """Return permitted levels around the learner's focus level.
+
+    The selected level is always the focus. If include_adjacent is True,
+    include at most one official JLPT level on either side. N0 is separate
+    from the official levels and may only be added when the focus is N1.
     """
-    Return the levels to keep: minimum_level and harder.
+    official_levels = JLPT_LEVELS[:-1]
 
-    Example: "N3" gives ["N3", "N2", "N1"], plus "N0" if include_n0.
-    """
-    if minimum_level not in JLPT_LEVELS:
-        raise ValueError(f"level must be one of {JLPT_LEVELS}.")
+    if focus_level not in official_levels:
+        raise ValueError(f"focus_level must be one of {official_levels}.")
 
-    if minimum_level == "N0" and not include_n0:
-        raise ValueError("level='N0' requires no_N0_words=False.")
+    if include_n0 and focus_level != "N1":
+        raise ValueError("N0 can only be included when focus_level='N1'.")
 
-    levels = JLPT_LEVELS[JLPT_LEVELS.index(minimum_level):]
+    index = official_levels.index(focus_level)
 
-    if not include_n0:
-        levels = [x for x in levels if x != "N0"]
+    if include_adjacent:
+        start = max(0, index - 1)
+        end = min(len(official_levels), index + 2)
+        levels = official_levels[start:end]
+    else:
+        levels = [focus_level]
+
+    if include_n0:
+        levels.append("N0")
 
     return levels
 
 
 if __name__ == "__main__":
-    # Quick check without Gemini: python jlpt_lookup.py
     examples = [
         ("銅", "あかがね"),
         ("銅", "どう"),
@@ -102,5 +109,6 @@ if __name__ == "__main__":
         level = lookup_jlpt(expression, reading) or "not listed"
         print(f"{expression} ({reading}): {level}")
 
-    print("\nN3 and above:", allowed_levels("N3"))
-    print("N3 and above, with N0:", allowed_levels("N3", include_n0=True))
+    print("\nN3 centered range:", allowed_levels("N3"))
+    print("N3 focus only:", allowed_levels("N3", include_adjacent=False))
+    print("N1 with N0:", allowed_levels("N1", include_n0=True))
